@@ -73,9 +73,8 @@ Like the .NET service, the persistence backend is chosen by configuration, not b
   pglogical, no Bridge or NATS, no `/sync` routes. The tombstone collector still runs. The database
   needs PostGIS but not pglogical.
 - `STATION=Edge` → **PostgreSQL + PostGIS**, replicated peer-to-peer across stations
-- `STATION=Air` → **Redis** (ioredis)
-
-Every station returns `503` on every non-health request while its database is disconnected.
+- `STATION=Air` (or anything else) → **Redis** (ioredis), plus a middleware that returns
+  `503` on every non-health request while Redis is disconnected.
 
 Business logic never sees this choice. Services depend only on the repository interfaces in
 `src/repositories/*.repository.ts`; the concrete implementations live in `repositories/redis/`

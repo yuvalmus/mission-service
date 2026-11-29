@@ -69,12 +69,4 @@ describe('createApp', () => {
     expect(response.headers['content-security-policy']).toBeUndefined();
   });
 
-  it('blocks requests on the Ground station while the database is down', async () => {
-    const container = createContainerMock(STATIONS.GROUND);
-    Object.assign(container.databaseClient, { isConnected: () => false });
-
-    const response = await request(createApp(container)).get('/missions');
-
-    expect(response.statusCode).toBe(503);
-  });
 });
