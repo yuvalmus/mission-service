@@ -68,5 +68,4 @@ describe('createApp', () => {
 
     expect(response.headers['content-security-policy']).toBeUndefined();
   });
-
 });
