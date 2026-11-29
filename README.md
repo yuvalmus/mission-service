@@ -9,8 +9,8 @@ This is the TypeScript/Express port of the original .NET 8 `globus.mission.servi
 
 ## Quick start
 
-**Prerequisites:** Node.js 20+, and a running MongoDB, Redis **or** PostgreSQL
-(see [Station](#station-mongo-redis-or-postgresql)).
+**Prerequisites:** Node.js 20+, and a running Redis **or** PostgreSQL
+(see [Station](#station-redis-or-postgresql)).
 
 ```bash
 npm install
@@ -39,18 +39,17 @@ docs follow automatically.
 
 ## Environment variables
 
-| Variable                    | Default                     | Notes                                                          |
-| --------------------------- | --------------------------- | -------------------------------------------------------------- |
-| `PORT`                      | `5000`                      | HTTP port                                                      |
-| `NODE_ENV`                  | `development`               | `development` \| `test` \| `production`                        |
-| `SERVICE_NAME`              | `mission-service`           | Used in logs and health output                                 |
-| `STATION`                   | `Air`                       | `Ground` → MongoDB, `Edge` → PostgreSQL, anything else → Redis |
-| `MONGO_URL`                 | `mongodb://localhost:27017` | Used when `STATION=Ground`                                     |
-| `MONGO_DB_NAME`             | `Mission`                   |                                                                |
-| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379`        | Used when `STATION=Air`                                        |
-| `LOG_LEVEL`                 | `info`                      | more options: `fatal`, `error`, `warn`, `info`, `debug`        |
+| Variable                    | Default              | Notes                                                       |
+| --------------------------- | -------------------- | ----------------------------------------------------------- |
+| `PORT`                      | `5000`               | HTTP port                                                   |
+| `NODE_ENV`                  | `development`        | `development` \| `test` \| `production`                     |
+| `SERVICE_NAME`              | `mission-service`    | Used in logs and health output                              |
+| `STATION`                   | `Air`                | `Ground` / `Edge` → PostgreSQL, `Air` → Redis               |
+| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Used when `STATION=Air`                                     |
+| `LOG_LEVEL`                 | `info`               | more options: `fatal`, `error`, `warn`, `info`, `debug`     |
 
-**Edge station only** (see [The mesh](#the-mesh-postgresql--pglogical--nats)):
+**Ground and Edge stations** (PostgreSQL). `MESH_PEERS` and `NATS_URL` are used only on Edge
+(see [The mesh](#the-mesh-postgresql--pglogical--nats)):
 
 | Variable                                              | Default                         | Notes                                                  |
 | ----------------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
@@ -66,19 +65,20 @@ docs follow automatically.
 
 Env vars are validated by Zod on boot — a bad value fails fast with a clear message.
 
-## Station: Mongo, Redis or PostgreSQL
+## Station: Redis or PostgreSQL
 
 Like the .NET service, the persistence backend is chosen by configuration, not by code:
 
-- `STATION=Ground` → **MongoDB** (Mongoose)
+- `STATION=Ground` → **PostgreSQL + PostGIS** as a single station with no synchronization: no
+  pglogical, no Bridge or NATS, no `/sync` routes. The tombstone collector still runs. The database
+  needs PostGIS but not pglogical.
 - `STATION=Edge` → **PostgreSQL + PostGIS**, replicated peer-to-peer across stations
 - `STATION=Air` (or anything else) → **Redis** (ioredis), plus a middleware that returns
   `503` on every non-health request while Redis is disconnected.
 
 Business logic never sees this choice. Services depend only on the repository interfaces in
-`src/repositories/*.repository.ts`; the concrete implementations live in `repositories/mongo/`,
-`repositories/redis/` and `repositories/postgres/`, and are selected once in
-`src/app.container.ts`.
+`src/repositories/*.repository.ts`; the concrete implementations live in `repositories/redis/`
+and `repositories/postgres/`, and are selected once in `src/app.container.ts`.
 
 > **Note:** this service writes **camelCase** fields to a **fresh database**. It is not
 > wire-compatible with data written by the old .NET service (which used PascalCase BSON).
@@ -103,7 +103,7 @@ Business logic never sees this choice. Services depend only on the repository in
 src/
 ├── index.ts             # bootstrap: env → container → app → listen
 ├── app.ts               # express wiring: cors, json, routers, error handler
-├── app.container.ts     # composition root — picks Mongo/Redis, builds every service
+├── app.container.ts     # composition root — picks Postgres/Redis, builds every service
 ├── config/              # env + openapi registry
 ├── constants/           # ALL_CAPS constant objects (no bare strings anywhere)
 ├── models/              # Zod domain models (port of common.models)
