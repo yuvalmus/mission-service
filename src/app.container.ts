@@ -2,16 +2,10 @@ import { Env } from 'config/env.config';
 import { STATIONS } from 'constants/app.constants';
 import { DatabaseClient, UnitOfWork } from 'database/database.types';
 import { createPostgresDatabase, PostgresDatabase } from 'database/postgres.database';
-import { createMongoDatabase } from 'database/mongo.database';
 import { createRedisDatabase } from 'database/redis.database';
 import { MissionRepository } from 'repositories/mission.repository.interface';
 import { EntityRepository } from 'repositories/entity.repository.interface';
 import { StakeRepository } from 'repositories/stake.repository.interface';
-import { createEntityModel, createMissionModel } from 'repositories/mongo/mission.schema';
-import { createStakeModel } from 'repositories/mongo/stake.schema';
-import { createMongoMissionDbOperations } from 'repositories/mongo/mongo.mission.dbOperations';
-import { createMongoEntityDbOperations } from 'repositories/mongo/mongo.entity.dbOperations';
-import { createMongoStakeDbOperations } from 'repositories/mongo/mongo.stake.dbOperations';
 import { createRedisMissionDbOperations } from 'repositories/redis/redis.mission.dbOperations';
 import { createRedisEntityDbOperations } from 'repositories/redis/redis.entity.dbOperations';
 import { createRedisStakeDbOperations } from 'repositories/redis/redis.stake.dbOperations';
@@ -68,7 +62,7 @@ export interface AppContainer {
   env: Env;
   logger: AppLogger;
   databaseClient: DatabaseClient;
-  /** Present only on the Edge station; the mesh bootstrap and sync layer need the pool. */
+  /** Present only on the Postgres stations (Edge and Ground); the schema bootstrap, GC and mesh need the pool. */
   postgres?: PostgresDatabase;
   missionController: MissionController;
   healthController: HealthController;
@@ -88,7 +82,6 @@ export interface AppContainer {
 interface MeshLayer {
   syncController: SyncController;
   entityHistoryController: EntityHistoryController;
-  tombstoneCollector: TombstoneCollector;
   pglogicalMesh: PglogicalMesh;
 }
 
@@ -114,7 +107,6 @@ const createMeshLayer = (
   return {
     syncController: createSyncController(syncService),
     entityHistoryController: createEntityHistoryController(historyService),
-    tombstoneCollector: createTombstoneCollector({ pool: postgres.pool, env, logger }),
     pglogicalMesh: createPglogicalMesh({ pool: postgres.pool, env, logger }),
   };
 };
@@ -143,23 +135,8 @@ const createPostgresDataLayer = (env: Env, logger: AppLogger): DataLayer => {
 };
 
 const createDataLayer = (env: Env, logger: AppLogger): DataLayer => {
-  if (env.STATION === STATIONS.EDGE) {
+  if (env.STATION === STATIONS.EDGE || env.STATION === STATIONS.GROUND) {
     return createPostgresDataLayer(env, logger);
-  }
-
-  if (env.STATION === STATIONS.GROUND) {
-    const { client, unitOfWork, connection } = createMongoDatabase(env);
-    return {
-      client,
-      unitOfWork,
-      missionRepository: createMongoMissionDbOperations({
-        missionModel: createMissionModel(connection),
-      }),
-      entityRepository: createMongoEntityDbOperations({
-        entityModel: createEntityModel(connection),
-      }),
-      stakeRepository: createMongoStakeDbOperations({ stakeModel: createStakeModel(connection) }),
-    };
   }
 
   const { client, unitOfWork, redis } = createRedisDatabase(env);
@@ -225,7 +202,8 @@ export const createContainer = (env: Env): AppContainer => {
     serviceName: env.SERVICE_NAME,
   });
 
-  const mesh = postgres ? createMeshLayer(env, logger, postgres, unitOfWork) : undefined;
+  const mesh =
+    postgres && env.STATION === STATIONS.EDGE ? createMeshLayer(env, logger, postgres, unitOfWork) : undefined;
 
   return {
     env,
@@ -242,7 +220,7 @@ export const createContainer = (env: Env): AppContainer => {
     stakeController: createStakeController(stakeService),
     syncController: mesh?.syncController,
     entityHistoryController: mesh?.entityHistoryController,
-    tombstoneCollector: mesh?.tombstoneCollector,
+    tombstoneCollector: postgres ? createTombstoneCollector({ pool: postgres.pool, env, logger }) : undefined,
     pglogicalMesh: mesh?.pglogicalMesh,
   };
 };
